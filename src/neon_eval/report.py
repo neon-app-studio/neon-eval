@@ -118,9 +118,10 @@ def render_markdown(runs: list[RunResult], diffs: list[DiffResult] | None = None
         lines += ["", f"## Failed cases: Run {i} ({_run_title(run)})", "", "| Case | Failure modes | Expected | Observed | Reason |", "| --- | --- | --- | --- | --- |"]
         for c in failed:
             reason = "; ".join(c.failure_reasons).replace("|", "\\|")
-            lines.append(
-                f"| `{c.case_id}` | {', '.join(c.failure_modes)} | {c.expected.replace('|', '\\|')} | {c.observed.replace('|', '\\|')} | {reason} |"
-            )
+            exp = c.expected.replace("|", "\\|")
+            obs = c.observed.replace("|", "\\|")
+            modes_s = ", ".join(c.failure_modes)
+            lines.append(f"| `{c.case_id}` | {modes_s} | {exp} | {obs} | {reason} |")
 
     notes = []
     for r in runs:
