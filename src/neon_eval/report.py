@@ -204,7 +204,8 @@ def render_html(runs: list[RunResult], diffs: list[DiffResult] | None = None) ->
         for r in runs:
             info = (r.metrics.get("groups") or {}).get(g)
             cells.append(f'<td class="num">{info["passed"]} / {info["total"]}</td>' if info else '<td class="num">n/a</td>')
-        w(f"<tr><td><code>{_e(g).replace("/", "/<wbr>")}</code></td>" + "".join(cells) + "</tr>")
+        g_html = _e(g).replace("/", "/<wbr>")
+        w(f"<tr><td><code>{g_html}</code></td>" + "".join(cells) + "</tr>")
     w("</tbody></table></div>")
 
     for d in diffs:
