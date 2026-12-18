@@ -184,7 +184,7 @@ def render_html(runs: list[RunResult], diffs: list[DiffResult] | None = None) ->
         w("</div>")
     w("</div>")
 
-    w("<h2>Metrics</h2><div class=\"scrollhint\">Swipe sideways to see every column.</div><div class=\"wrap\"><table><thead><tr><th>Metric</th>")
+    w("<h2>Metrics</h2><div class=\"wrap\"><table><thead><tr><th>Metric</th>")
     for i in range(1, len(runs) + 1):
         w(f'<th class="num">Run {i}</th>')
     w("</tr></thead><tbody>")
@@ -194,7 +194,7 @@ def render_html(runs: list[RunResult], diffs: list[DiffResult] | None = None) ->
     w("<tr><td class=\"lbl\">Cost kinds</td>" + "".join(f'<td class="num">{_e(", ".join(r.metrics.get("cost_kinds") or []) or "n/a").replace("_", "_<wbr>")}</td>' for r in runs) + "</tr>")
     w("</tbody></table></div>")
 
-    w("<h2>Groups</h2><div class=\"scrollhint\">Swipe sideways to see every column.</div><div class=\"wrap\"><table><thead><tr><th>Group</th>")
+    w("<h2>Groups</h2><div class=\"wrap\"><table><thead><tr><th>Group</th>")
     for i in range(1, len(runs) + 1):
         w(f'<th class="num">Run {i}</th>')
     w("</tr></thead><tbody>")
