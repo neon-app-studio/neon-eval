@@ -1,4 +1,4 @@
-"""Command line: ``python -m neon_eval run|diff|report``."""
+"""Command line: python -m neon_eval run|diff|report."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .adapters.llm import LiveCallError, build_live_caller, is_live_model
 from .classifier import SpikeLimits
 from .diff import Thresholds, diff_runs, format_diff
 from .report import write_reports
@@ -20,9 +21,15 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"neon-eval {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    run = sub.add_parser("run", help="Run a deterministic suite and write run JSON plus reports.")
+    run = sub.add_parser("run", help="Run a deterministic or live suite and write run JSON plus reports.")
     run.add_argument("--suite", choices=("citerag", "sentinel", "all"), required=True)
-    run.add_argument("--model", default="replay", choices=tuple(MODELS), help="Deterministic adapter (default: replay).")
+    run.add_argument(
+        "--model",
+        default="replay",
+        help=f"Deterministic adapter ({', '.join(MODELS)}) or live model spec (openai:<model>, xai:<model>).",
+    )
+    run.add_argument("--max-cost-usd", type=float, default=None, help="Hard USD spend cap (required for live models).")
+    run.add_argument("--limit", type=int, default=None, help="Optional case count limit for live suites.")
     run.add_argument("--out", default="out", help="Output directory.")
     run.add_argument("--sentinel-repo", default=None, help="Path to the public neon-sentinel checkout.")
     run.add_argument("--citerag-repo", default=None, help="Path to the public citerag checkout.")
@@ -56,9 +63,13 @@ def _summary(run) -> str:
         parts.append(f"legitimate allow {m['legitimate_allowed']} / {m['legitimate_must_allow']}")
     if m.get("hallucination_rate") is not None:
         parts.append(f"hallucination {m['hallucinated_cases']} / {m['answered_cases']} answered")
+    if m.get("latency_p50_ms") is not None:
+        parts.append(f"p50 {m['latency_p50_ms']:.1f} ms")
     if m.get("latency_p95_ms") is not None:
         parts.append(f"p95 {m['latency_p95_ms']:.1f} ms")
-    parts.append(f"cost ${m['cost_usd']:.4f}")
+    if m.get("input_tokens") or m.get("output_tokens"):
+        parts.append(f"tokens {m['input_tokens']}in/{m['output_tokens']}out")
+    parts.append("cost $" + f"{m['cost_usd']:.4f}")
     return "; ".join(parts)
 
 
@@ -68,8 +79,18 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "run":
             limits = SpikeLimits(args.max_case_latency_ms, args.max_case_cost_usd)
             suites = ["sentinel", "citerag"] if args.suite == "all" else [args.suite]
+            shared_caller = build_live_caller(args.model, args.max_cost_usd) if is_live_model(args.model) else None
             runs = [
-                run_suite(s, args.model, sentinel_repo=args.sentinel_repo, citerag_repo=args.citerag_repo, limits=limits)
+                run_suite(
+                    s,
+                    args.model,
+                    sentinel_repo=args.sentinel_repo,
+                    citerag_repo=args.citerag_repo,
+                    limits=limits,
+                    max_cost_usd=args.max_cost_usd,
+                    limit=args.limit,
+                    caller=shared_caller,
+                )
                 for s in suites
             ]
             out = Path(args.out)
@@ -79,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(_summary(run))
             report_runs = runs
             if len(runs) > 1:
-                merged = merge_runs(runs)
+                merged = merge_runs(runs, label=args.model.replace(":", "-"))
                 written.append(save_run(merged, out / "run-all.json"))
                 report_runs = [merged]
             html_path, md_path = write_reports(report_runs, out, diffs=[])
@@ -119,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"wrote {html_path}")
             print(f"wrote {md_path}")
             return 0
-    except (TargetError, OSError, ValueError, KeyError) as exc:
+    except (TargetError, LiveCallError, OSError, ValueError, KeyError) as exc:
         print(f"neon-eval: {exc}", file=sys.stderr)
         return 2
     return 2

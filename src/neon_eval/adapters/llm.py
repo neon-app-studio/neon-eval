@@ -12,8 +12,6 @@ Safety rules:
 * A model with no price in the table is refused, because its cost cannot be
   bounded.
 * Keys are read from ``OPENAI_API_KEY`` / ``XAI_API_KEY`` and never logged.
-
-Phase 1 tests these callers with mocked transports only.
 """
 
 from __future__ import annotations
@@ -36,8 +34,12 @@ class Price:
     source: str
 
 
-# USD per 1M tokens. Only prices checked in Neon Orbital LLC repositories are listed.
+# USD per 1M tokens. Only verified list prices are listed.
 PRICES: dict[str, Price] = {
+    # OpenAI API docs (developers.openai.com/api/docs/models/gpt-4o-mini, verified Dec 18, 2026)
+    "gpt-4o-mini": Price(0.15, 0.60, "OpenAI API docs (gpt-4o-mini)"),
+    # OpenAI API docs (developers.openai.com/api/docs/models/gpt-4.1-mini, verified Dec 18, 2026)
+    "gpt-4.1-mini": Price(0.40, 1.60, "OpenAI API docs (gpt-4.1-mini)"),
     # neon-app-studio/citerag src/citerag/config.py (checked Dec 11, 2026)
     "gpt-6.2-sol": Price(2.00, 10.00, "citerag config.py"),
     # neon-app-studio/neon-sentinel prices/grok.json (micro-dollars converted)
@@ -57,7 +59,8 @@ class LiveCallError(RuntimeError):
 
 def urllib_transport(url: str, headers: dict[str, str], body: dict[str, Any], timeout: float) -> dict[str, Any]:
     data = json.dumps(body).encode("utf-8")
-    request = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    req_headers = {"User-Agent": "neon-eval/0.1", **headers}
+    request = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - https only
             return json.loads(response.read().decode("utf-8"))
@@ -96,6 +99,10 @@ class ChatAdapter:
         self.spent_usd = 0.0
         self.calls = 0
         self.last_usage: dict[str, Any] | None = None
+
+    @property
+    def spec(self) -> str:
+        return f"{self.provider}:{self.model}"
 
     def estimate_usd(self, input_tokens: int, output_tokens: int) -> float:
         return input_tokens / 1e6 * self.price.input_per_m + output_tokens / 1e6 * self.price.output_per_m
@@ -154,3 +161,45 @@ class XAIAdapter(ChatAdapter):
     provider = "xai"
     base_url = "https://api.x.ai/v1"
     key_env = "XAI_API_KEY"
+
+
+LIVE_PROVIDERS: dict[str, type[ChatAdapter]] = {
+    "openai": OpenAIAdapter,
+    "xai": XAIAdapter,
+}
+
+
+def is_live_model(spec: str) -> bool:
+    """True when a model spec targets a live provider (provider:model)."""
+
+    if ":" not in spec:
+        return False
+    provider, _, model = spec.partition(":")
+    return provider in LIVE_PROVIDERS and bool(model.strip())
+
+
+def build_live_caller(
+    spec: str,
+    max_cost_usd: float | None,
+    *,
+    prices: dict[str, Price] | None = None,
+    transport: Transport | None = None,
+    timeout_s: float = 60.0,
+    api_key: str | None = None,
+) -> ChatAdapter:
+    """Build a dollar-capped live model caller from provider:model."""
+
+    if ":" not in spec:
+        raise LiveCallError(f"live model spec must be 'provider:model' (got {spec!r})")
+    provider, _, model = spec.partition(":")
+    cls = LIVE_PROVIDERS.get(provider)
+    if cls is None or not model.strip():
+        raise LiveCallError(f"unknown live provider {provider!r}; supported: {', '.join(sorted(LIVE_PROVIDERS))}")
+    return cls(
+        model.strip(),
+        max_cost_usd,
+        prices=prices,
+        transport=transport,
+        timeout_s=timeout_s,
+        api_key=api_key,
+    )
