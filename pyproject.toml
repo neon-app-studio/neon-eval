@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neon-eval"
+version = "0.1.0"
+description = "Evaluation, regression, and cost/accuracy/safety benchmark harness for AI agents and RAG systems."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Neon Orbital LLC" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+sentinel = ["nltk==3.9.1", "pint==0.24.4", "simplemma==2.0.0"]
+
+[project.scripts]
+neon-eval = "neon_eval.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
